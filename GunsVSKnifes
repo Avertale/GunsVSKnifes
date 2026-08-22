@@ -29,6 +29,8 @@ local features = {
     ["Optimization Mode"] = false,
     ["Full Bright"] = false,
     ["FPS Counter"] = false,
+    ["Hitbox Destroyer"] = false,
+    ["Hitbox Shower"] = false,
 }
 
 -- // Main ScreenGui
@@ -305,7 +307,7 @@ local otherPage = Instance.new("ScrollingFrame")
 otherPage.Size = UDim2.new(1, 0, 1, 0)
 otherPage.BackgroundTransparency = 1
 otherPage.BorderSizePixel = 0
-otherPage.CanvasSize = UDim2.new(0, 0, 0, 100)
+otherPage.CanvasSize = UDim2.new(0, 0, 0, 140)
 otherPage.ScrollBarThickness = 3
 otherPage.Visible = false
 otherPage.Parent = pagesContainer
@@ -392,6 +394,43 @@ createToggle("Full Bright", 180, featuresPage)
 
 -- Generate Features on Other Page
 createToggle("FPS Counter", 0, otherPage)
+createToggle("Hitbox Destroyer", 45, otherPage)
+createToggle("Hitbox Shower", 90, otherPage)
+
+-- // Hitbox Shower (Pink Wireframe Indicator)
+local hitboxBox = Instance.new("SelectionBox")
+hitboxBox.Name = "HitboxShowerIndicator"
+hitboxBox.Color3 = Color3.fromRGB(255, 105, 180) -- Hot Pink
+hitboxBox.SurfaceColor3 = Color3.fromRGB(255, 105, 180)
+hitboxBox.SurfaceTransparency = 0.85
+hitboxBox.Transparency = 0.2
+hitboxBox.Parent = screenGui
+
+-- // Hitbox Destroyer & Shower Real-Time Processing Loop
+RunService.RenderStepped:Connect(function()
+    local char = player.Character
+    if char then
+        local rootPart = char:FindFirstChild("HumanoidRootPart")
+        
+        -- Hitbox Shower
+        if features["Hitbox Shower"] and rootPart then
+            hitboxBox.Adornee = rootPart
+            hitboxBox.Visible = true
+        else
+            hitboxBox.Visible = false
+            hitboxBox.Adornee = nil
+        end
+        
+        -- Hitbox Destroyer (Forces root part and parts smaller)
+        if features["Hitbox Destroyer"] then
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.Size = Vector3.new(0.5, 0.5, 0.5)
+                end
+            end
+        end
+    end
+end)
 
 -- // Real-time FPS Calculation & Counter Loop
 local frameCount = 0

@@ -1,0 +1,609 @@
+-- // Services
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Lighting = game:GetService("Lighting")
+local Camera = workspace.CurrentCamera
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- // Remove existing GUI if executed multiple times
+if playerGui:FindFirstChild("KnifeVsGunGUI") then
+    playerGui.KnifeVsGunGUI:Destroy()
+end
+
+-- // Configuration & Feature States
+local toggleKey = Enum.KeyCode.Z
+local isListeningForKey = false
+local isListeningForFOV = false
+local isOpen = true
+
+local fovRadius = 120 -- Default FOV radius
+
+local features = {
+    ["Auto-Aimbot (Gun)"] = false,
+    ["ESP Player Highlights"] = false,
+    ["Auto-Aimbot (Knife)"] = false,
+    ["Optimization Mode"] = false,
+    ["Full Bright"] = false,
+    ["FPS Counter"] = false,
+}
+
+-- // Main ScreenGui
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "KnifeVsGunGUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+-- // FPS Counter Label (Top of screen)
+local fpsLabel = Instance.new("TextLabel")
+fpsLabel.Name = "FPSCounter"
+fpsLabel.Size = UDim2.new(0, 150, 0, 30)
+fpsLabel.Position = UDim2.new(0.5, -75, 0, 10)
+fpsLabel.BackgroundTransparency = 1
+fpsLabel.Font = Enum.Font.GothamBold
+fpsLabel.TextColor3 = Color3.fromRGB(80, 255, 120)
+fpsLabel.TextSize = 16
+fpsLabel.TextStrokeTransparency = 0.5
+fpsLabel.Text = "FPS: 60"
+fpsLabel.Visible = false
+fpsLabel.Parent = screenGui
+
+-- // Aimbot FOV Circle (Visual indicator)
+local fovCircle = Instance.new("Frame")
+fovCircle.Name = "FOVCircle"
+fovCircle.Size = UDim2.new(0, fovRadius * 2, 0, fovRadius * 2)
+fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+fovCircle.BackgroundTransparency = 1
+fovCircle.Visible = false
+fovCircle.Parent = screenGui
+
+local fovStroke = Instance.new("UIStroke")
+fovStroke.Color = Color3.fromRGB(255, 75, 75)
+fovStroke.Transparency = 0.5
+fovStroke.Thickness = 1.5
+fovStroke.Parent = fovCircle
+
+local fovCorner = Instance.new("UICorner")
+fovCorner.CornerRadius = UDim.new(1, 0)
+fovCorner.Parent = fovCircle
+
+-- // Main Frame (Initial size 0,0 for start animation)
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 0, 0, 0)
+mainFrame.Position = UDim2.new(0.5, -225, 0.5, -185)
+mainFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+mainFrame.BorderSizePixel = 0
+mainFrame.ClipsDescendants = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 10)
+mainCorner.Parent = mainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(50, 50, 65)
+mainStroke.Thickness = 1.5
+mainStroke.Parent = mainFrame
+
+-- // Top Bar (Draggable)
+local topBar = Instance.new("Frame")
+topBar.Name = "TopBar"
+topBar.Size = UDim2.new(1, 0, 0, 45)
+topBar.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+topBar.BorderSizePixel = 0
+topBar.Parent = mainFrame
+
+local topBarCorner = Instance.new("UICorner")
+topBarCorner.CornerRadius = UDim.new(0, 10)
+topBarCorner.Parent = topBar
+
+local fixBar = Instance.new("Frame")
+fixBar.Size = UDim2.new(1, 0, 0, 10)
+fixBar.Position = UDim2.new(0, 0, 1, -10)
+fixBar.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+fixBar.BorderSizePixel = 0
+fixBar.Parent = topBar
+
+local topGradient = Instance.new("UIGradient")
+topGradient.Color = ColorSequence.new{
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(40, 40, 52)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(25, 25, 32))
+}
+topGradient.Parent = topBar
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -20, 1, 0)
+titleLabel.Position = UDim2.new(0, 15, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.Text = "Knife VS Gun Script"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.TextSize = 15
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = topBar
+
+-- // Smooth Latency Dragging Logic (Lerping)
+local dragging, dragInput, dragStart, startPos
+
+topBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = mainFrame.AbsolutePosition
+        
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    if dragging and dragInput then
+        local delta = dragInput.Position - dragStart
+        local targetX = startPos.X + delta.X
+        local targetY = startPos.Y + delta.Y
+        
+        local currentAbs = mainFrame.AbsolutePosition
+        local smoothX = currentAbs.X + (targetX - currentAbs.X) * 0.2
+        local smoothY = currentAbs.Y + (targetY - currentAbs.Y) * 0.2
+        
+        mainFrame.Position = UDim2.new(0, smoothX, 0, smoothY)
+    end
+end)
+
+-- // Tab Buttons Container (3 Tabs: General, Features, Other)
+local tabContainer = Instance.new("Frame")
+tabContainer.Size = UDim2.new(1, -24, 0, 32)
+tabContainer.Position = UDim2.new(0, 12, 0, 55)
+tabContainer.BackgroundTransparency = 1
+tabContainer.Parent = mainFrame
+
+local generalBtn = Instance.new("TextButton")
+generalBtn.Size = UDim2.new(0.31, 0, 1, 0)
+generalBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+generalBtn.BorderSizePixel = 0
+generalBtn.Font = Enum.Font.GothamMedium
+generalBtn.Text = "General"
+generalBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+generalBtn.TextSize = 12
+generalBtn.Parent = tabContainer
+Instance.new("UICorner", generalBtn).CornerRadius = UDim.new(0, 6)
+
+local featuresBtn = Instance.new("TextButton")
+featuresBtn.Size = UDim2.new(0.31, 0, 1, 0)
+featuresBtn.Position = UDim2.new(0.34, 0, 0, 0)
+featuresBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
+featuresBtn.BorderSizePixel = 0
+featuresBtn.Font = Enum.Font.GothamMedium
+featuresBtn.Text = "Features"
+featuresBtn.TextColor3 = Color3.fromRGB(150, 150, 165)
+featuresBtn.TextSize = 12
+featuresBtn.Parent = tabContainer
+Instance.new("UICorner", featuresBtn).CornerRadius = UDim.new(0, 6)
+
+local otherBtn = Instance.new("TextButton")
+otherBtn.Size = UDim2.new(0.31, 0, 1, 0)
+otherBtn.Position = UDim2.new(0.68, 0, 0, 0)
+otherBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
+otherBtn.BorderSizePixel = 0
+otherBtn.Font = Enum.Font.GothamMedium
+otherBtn.Text = "Other"
+otherBtn.TextColor3 = Color3.fromRGB(150, 150, 165)
+otherBtn.TextSize = 12
+otherBtn.Parent = tabContainer
+Instance.new("UICorner", otherBtn).CornerRadius = UDim.new(0, 6)
+
+-- // Pages Container
+local pagesContainer = Instance.new("Frame")
+pagesContainer.Size = UDim2.new(1, -24, 1, -105)
+pagesContainer.Position = UDim2.new(0, 12, 0, 95)
+pagesContainer.BackgroundTransparency = 1
+pagesContainer.Parent = mainFrame
+
+-- General Page (Settings)
+local generalPage = Instance.new("ScrollingFrame")
+generalPage.Size = UDim2.new(1, 0, 1, 0)
+generalPage.BackgroundTransparency = 1
+generalPage.BorderSizePixel = 0
+generalPage.CanvasSize = UDim2.new(0, 0, 0, 100)
+generalPage.ScrollBarThickness = 3
+generalPage.Visible = true
+generalPage.Parent = pagesContainer
+
+local settingsHeader = Instance.new("TextLabel")
+settingsHeader.Size = UDim2.new(1, 0, 0, 25)
+settingsHeader.BackgroundTransparency = 1
+settingsHeader.Font = Enum.Font.GothamBold
+settingsHeader.Text = "Settings:"
+settingsHeader.TextColor3 = Color3.fromRGB(130, 130, 145)
+settingsHeader.TextSize = 12
+settingsHeader.TextXAlignment = Enum.TextXAlignment.Left
+settingsHeader.Parent = generalPage
+
+-- Keybind Setting Row
+local keybindContainer = Instance.new("Frame")
+keybindContainer.Size = UDim2.new(1, 0, 0, 40)
+keybindContainer.Position = UDim2.new(0, 0, 0, 25)
+keybindContainer.BackgroundTransparency = 1
+keybindContainer.Parent = generalPage
+
+local keybindLabel = Instance.new("TextLabel")
+keybindLabel.Size = UDim2.new(1, -100, 1, 0)
+keybindLabel.BackgroundTransparency = 1
+keybindLabel.Font = Enum.Font.GothamMedium
+keybindLabel.Text = "Toggle Keybind"
+keybindLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
+keybindLabel.TextSize = 13
+keybindLabel.TextXAlignment = Enum.TextXAlignment.Left
+keybindLabel.Parent = keybindContainer
+
+local keybindBtn = Instance.new("TextButton")
+keybindBtn.Size = UDim2.new(0, 90, 0, 28)
+keybindBtn.Position = UDim2.new(1, -90, 0.5, -14)
+keybindBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+keybindBtn.BorderSizePixel = 0
+keybindBtn.Font = Enum.Font.GothamBold
+keybindBtn.Text = toggleKey.Name
+keybindBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+keybindBtn.TextSize = 12
+keybindBtn.Parent = keybindContainer
+Instance.new("UICorner", keybindBtn).CornerRadius = UDim.new(0, 6)
+
+-- FOV Size Setting Row
+local fovContainer = Instance.new("Frame")
+fovContainer.Size = UDim2.new(1, 0, 0, 40)
+fovContainer.Position = UDim2.new(0, 0, 0, 70)
+fovContainer.BackgroundTransparency = 1
+fovContainer.Parent = generalPage
+
+local fovSettingLabel = Instance.new("TextLabel")
+fovSettingLabel.Size = UDim2.new(1, -100, 1, 0)
+fovSettingLabel.BackgroundTransparency = 1
+fovSettingLabel.Font = Enum.Font.GothamMedium
+fovSettingLabel.Text = "Aimbot FOV Size"
+fovSettingLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
+fovSettingLabel.TextSize = 13
+fovSettingLabel.TextXAlignment = Enum.TextXAlignment.Left
+fovSettingLabel.Parent = fovContainer
+
+local fovBtn = Instance.new("TextButton")
+fovBtn.Size = UDim2.new(0, 90, 0, 28)
+fovBtn.Position = UDim2.new(1, -90, 0.5, -14)
+fovBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+fovBtn.BorderSizePixel = 0
+fovBtn.Font = Enum.Font.GothamBold
+fovBtn.Text = tostring(fovRadius)
+fovBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+fovBtn.TextSize = 12
+fovBtn.Parent = fovContainer
+Instance.new("UICorner", fovBtn).CornerRadius = UDim.new(0, 6)
+
+-- Features Page
+local featuresPage = Instance.new("ScrollingFrame")
+featuresPage.Size = UDim2.new(1, 0, 1, 0)
+featuresPage.BackgroundTransparency = 1
+featuresPage.BorderSizePixel = 0
+featuresPage.CanvasSize = UDim2.new(0, 0, 0, 200)
+featuresPage.ScrollBarThickness = 3
+featuresPage.Visible = false
+featuresPage.Parent = pagesContainer
+
+-- Other Page
+local otherPage = Instance.new("ScrollingFrame")
+otherPage.Size = UDim2.new(1, 0, 1, 0)
+otherPage.BackgroundTransparency = 1
+otherPage.BorderSizePixel = 0
+otherPage.CanvasSize = UDim2.new(0, 0, 0, 100)
+otherPage.ScrollBarThickness = 3
+otherPage.Visible = false
+otherPage.Parent = pagesContainer
+
+local function createToggle(name, yPos, parentPage)
+    local container = Instance.new("Frame")
+    container.Size = UDim2.new(1, 0, 0, 38)
+    container.Position = UDim2.new(0, 0, 0, yPos)
+    container.BackgroundTransparency = 1
+    container.Parent = parentPage
+    
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -60, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Font = Enum.Font.GothamMedium
+    label.Text = name
+    label.TextColor3 = Color3.fromRGB(200, 200, 210)
+    label.TextSize = 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = container
+    
+    local toggleBg = Instance.new("TextButton")
+    toggleBg.Size = UDim2.new(0, 44, 0, 22)
+    toggleBg.Position = UDim2.new(1, -44, 0.5, -11)
+    toggleBg.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+    toggleBg.BorderSizePixel = 0
+    toggleBg.Text = ""
+    toggleBg.Parent = container
+    Instance.new("UICorner", toggleBg).CornerRadius = UDim.new(1, 0)
+    
+    local toggleCircle = Instance.new("Frame")
+    toggleCircle.Size = UDim2.new(0, 16, 0, 16)
+    toggleCircle.Position = UDim2.new(0, 3, 0.5, -8)
+    toggleCircle.BackgroundColor3 = Color3.fromRGB(200, 200, 200)
+    toggleCircle.BorderSizePixel = 0
+    toggleCircle.Parent = toggleBg
+    Instance.new("UICorner", toggleCircle).CornerRadius = UDim.new(1, 0)
+    
+    toggleBg.MouseButton1Click:Connect(function()
+        features[name] = not features[name]
+        local toggled = features[name]
+        
+        local targetColor = toggled and Color3.fromRGB(80, 200, 120) or Color3.fromRGB(45, 45, 55)
+        local targetCirclePos = toggled and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
+        local targetCircleColor = toggled and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(200, 200, 200)
+        
+        TweenService:Create(toggleBg, TweenInfo.new(0.2), {BackgroundColor3 = targetColor}):Play()
+        TweenService:Create(toggleCircle, TweenInfo.new(0.2), {Position = targetCirclePos, BackgroundColor3 = targetCircleColor}):Play()
+        
+        if name == "Auto-Aimbot (Gun)" then
+            fovCircle.Visible = toggled
+        elseif name == "FPS Counter" then
+            fpsLabel.Visible = toggled
+        end
+        
+        -- Optimization Mode Trigger Logic
+        if name == "Optimization Mode" then
+            if toggled then
+                Lighting.GlobalShadows = false
+                Lighting.Brightness = 2
+                settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+                for _, descendant in ipairs(workspace:GetDescendants()) do
+                    if descendant:IsA("BasePart") then
+                        descendant.Material = Enum.Material.SmoothPlastic
+                        descendant.Reflectance = 0
+                    elseif descendant:IsA("ParticleEmitter") or descendant:IsA("Trail") then
+                        descendant.Enabled = false
+                    end
+                end
+            else
+                Lighting.GlobalShadows = true
+                settings().Rendering.QualityLevel = Enum.QualityLevel.Automatic
+            end
+        end
+    end)
+end
+
+-- Generate Features on Features Page
+createToggle("Auto-Aimbot (Gun)", 0, featuresPage)
+createToggle("ESP Player Highlights", 45, featuresPage)
+createToggle("Auto-Aimbot (Knife)", 90, featuresPage)
+createToggle("Optimization Mode", 135, featuresPage)
+createToggle("Full Bright", 180, featuresPage)
+
+-- Generate Features on Other Page
+createToggle("FPS Counter", 0, otherPage)
+
+-- // Real-time FPS Calculation & Counter Loop
+local frameCount = 0
+local lastTick = tick()
+
+RunService.RenderStepped:Connect(function()
+    frameCount = frameCount + 1
+    local currentTick = tick()
+    
+    if currentTick - lastTick >= 1 then
+        if features["FPS Counter"] then
+            local currentFPS = math.floor(frameCount / (currentTick - lastTick))
+            fpsLabel.Text = "FPS: " .. tostring(currentFPS)
+        end
+        frameCount = 0
+        lastTick = currentTick
+    end
+end)
+
+-- // Full Bright Real-time Lighting Control
+RunService.RenderStepped:Connect(function()
+    if features["Full Bright"] then
+        Lighting.Brightness = 2
+        Lighting.ClockTime = 14
+        Lighting.FogEnd = 100000
+        Lighting.GlobalShadows = false
+        Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+    end
+end)
+
+-- // ESP Global Highlights Logic
+RunService.RenderStepped:Connect(function()
+    for _, otherPlayer in ipairs(Players:GetPlayers()) do
+        if otherPlayer ~= player then
+            local character = otherPlayer.Character
+            if character then
+                local highlight = character:FindFirstChild("ESPHighlight")
+                if features["ESP Player Highlights"] then
+                    if not highlight then
+                        highlight = Instance.new("Highlight")
+                        highlight.Name = "ESPHighlight"
+                        highlight.Adornee = character
+                        highlight.FillColor = Color3.fromRGB(255, 75, 75)
+                        highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+                        highlight.FillTransparency = 0.4
+                        highlight.OutlineTransparency = 0
+                        highlight.Parent = character
+                    end
+                else
+                    if highlight then
+                        highlight:Destroy()
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- // Aimbot Mechanics (Gun RMB & Auto-Aimbot Knife Q Keybind tracking)
+local isRightMouseDown = false
+local isQKeyDown = false
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if isListeningForFOV then return end
+    
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        isRightMouseDown = true
+    elseif input.KeyCode == Enum.KeyCode.Q then
+        isQKeyDown = true
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton2 then
+        isRightMouseDown = false
+    elseif input.KeyCode == Enum.KeyCode.Q then
+        isQKeyDown = false
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    local mousePos = UserInputService:GetMouseLocation()
+    fovCircle.Size = UDim2.new(0, fovRadius * 2, 0, fovRadius * 2)
+    fovCircle.Position = UDim2.new(0, mousePos.X, 0, mousePos.Y)
+    
+    -- Gun Aimbot (RMB)
+    if features["Auto-Aimbot (Gun)"] and isRightMouseDown then
+        local closestTarget = nil
+        local shortestDistance = fovRadius
+        
+        for _, otherPlayer in ipairs(Players:GetPlayers()) do
+            if otherPlayer ~= player and otherPlayer.Character and otherPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                local humanoid = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
+                if humanoid and humanoid.Health > 0 then
+                    local targetPart = otherPlayer.Character.HumanoidRootPart
+                    local screenPoint, onScreen = Camera:WorldToScreenPoint(targetPart.Position)
+                    
+                    if onScreen then
+                        local distance = (Vector2.new(screenPoint.X, screenPoint.Y) - mousePos).Magnitude
+                        if distance < shortestDistance then
+                            shortestDistance = distance
+                            closestTarget = targetPart
+                        end
+                    end
+                end
+            end
+        end
+        
+        if closestTarget then
+            Camera.CFrame = CFrame.new(Camera.CFrame.Position, closestTarget.Position)
+        end
+    end
+    
+    -- Auto-Aimbot (Knife) (Q key)
+    if features["Auto-Aimbot (Knife)"] and isQKeyDown then
+        local closestTarget = nil
+        local shortestDistance = math.huge
+        
+        for _, otherPlayer in ipairs(Players:GetPlayers()) do
+            if otherPlayer ~= player and otherPlayer.Character and otherPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                local humanoid = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
+                if humanoid and humanoid.Health > 0 then
+                    local targetPart = otherPlayer.Character.HumanoidRootPart
+                    local distance = (targetPart.Position - player.Character.HumanoidRootPart.Position).Magnitude
+                    if distance < shortestDistance then
+                        shortestDistance = distance
+                        closestTarget = targetPart
+                    end
+                end
+            end
+        end
+        
+        if closestTarget then
+            Camera.CFrame = CFrame.new(Camera.CFrame.Position, closestTarget.Position)
+        end
+    end
+end)
+
+-- // Settings Interactivity (Keybind & FOV Size adjustments)
+keybindBtn.MouseButton1Click:Connect(function()
+    isListeningForKey = true
+    keybindBtn.Text = "..."
+end)
+
+fovBtn.MouseButton1Click:Connect(function()
+    isListeningForFOV = true
+    fovBtn.Text = "Type Size"
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if isListeningForKey then
+        if input.UserInputType == Enum.UserInputType.Keyboard then
+            toggleKey = input.KeyCode
+            keybindBtn.Text = toggleKey.Name
+            isListeningForKey = false
+        end
+        return
+    end
+    
+    if isListeningForFOV then
+        if input.UserInputType == Enum.UserInputType.Keyboard then
+            local numberKeyName = input.KeyCode.Name
+            local numberValue = tonumber(numberKeyName:gsub("NumPad", ""):gsub("Digit", ""))
+            
+            if numberValue then
+                fovRadius = math.clamp(fovRadius * 10 + numberValue, 40, 400)
+            elseif input.KeyCode == Enum.KeyCode.BackSpace then
+                fovRadius = math.floor(fovRadius / 10)
+            elseif input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.KeypadEnter then
+                isListeningForFOV = false
+            end
+            fovBtn.Text = tostring(fovRadius)
+        end
+        return
+    end
+    
+    if not gameProcessed and input.KeyCode == toggleKey then
+        isOpen = not isOpen
+        local targetSize = isOpen and UDim2.new(0, 450, 0, 310) or UDim2.new(0, 0, 0, 0)
+        local tweenInfo = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+        if not isOpen then
+            tweenInfo = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        end
+        TweenService:Create(mainFrame, tweenInfo, {Size = targetSize}):Play()
+    end
+end)
+
+-- // Tab Switching Logic (General, Features, Other)
+local function switchTab(activeTab)
+    generalPage.Visible = (activeTab == generalPage)
+    featuresPage.Visible = (activeTab == featuresPage)
+    otherPage.Visible = (activeTab == otherPage)
+    
+    generalBtn.BackgroundColor3 = (activeTab == generalPage) and Color3.fromRGB(45, 45, 58) or Color3.fromRGB(32, 32, 40)
+    generalBtn.TextColor3 = (activeTab == generalPage) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(150, 150, 165)
+    
+    featuresBtn.BackgroundColor3 = (activeTab == featuresPage) and Color3.fromRGB(45, 45, 58) or Color3.fromRGB(32, 32, 40)
+    featuresBtn.TextColor3 = (activeTab == featuresPage) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(150, 150, 165)
+    
+    otherBtn.BackgroundColor3 = (activeTab == otherPage) and Color3.fromRGB(45, 45, 58) or Color3.fromRGB(32, 32, 40)
+    otherBtn.TextColor3 = (activeTab == otherPage) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(150, 150, 165)
+end
+
+generalBtn.MouseButton1Click:Connect(function() switchTab(generalPage) end)
+featuresBtn.MouseButton1Click:Connect(function() switchTab(featuresPage) end)
+otherBtn.MouseButton1Click:Connect(function() switchTab(otherPage) end)
+
+-- // Initial Start Animation (Pop-in effect)
+task.spawn(function()
+    task.wait(0.1)
+    local startTween = TweenService:Create(mainFrame, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Size = UDim2.new(0, 450, 0, 310)
+    })
+    startTween:Play()
+end)
